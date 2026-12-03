@@ -552,8 +552,13 @@ class FreeformWindow(
         appIconView.setImageDrawable(appIcon)
         packageNameView.text = appPackageName
         minimizeView.setOnClickListener(LeftViewClickListener(this))
-        maximizeView.setOnClickListener(MaximizeClickListener(this))
-        pinView.setOnClickListener(PinClickListener(this))
+        if (isSidebarAllApps()) {
+            maximizeView.visibility = View.GONE
+            pinView.visibility = View.GONE
+        } else {
+            maximizeView.setOnClickListener(MaximizeClickListener(this))
+            pinView.setOnClickListener(PinClickListener(this))
+        }
         leftScaleView.setOnTouchListener(ScaleTouchListener(this, false))
         rightScaleView.setOnTouchListener(ScaleTouchListener(this))
 
@@ -780,6 +785,9 @@ class FreeformWindow(
             }, 250)
         }
     }
+
+    private fun isSidebarAllApps(): Boolean =
+        appConfig.packageName == SIDEBAR_PACKAGE && appConfig.activityName == ALL_APP_ACTIVITY
 
     fun getFreeformId(): String {
         return appConfig.id
