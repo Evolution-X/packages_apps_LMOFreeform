@@ -253,6 +253,7 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
                 // steal global focus from the physical display. System navigation must continue
                 // to be driven by the primary display while a freeform window is active.
                 mInfo.flags |= FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED;
+                mInfo.flags |= DisplayDeviceInfo.FLAG_DESTROY_CONTENT_ON_REMOVAL;
                 mInfo.displayShape = DisplayShape.createDefaultDisplayShape(mInfo.width, mInfo.height, false);
             }
             return mInfo;
