@@ -3,7 +3,6 @@ package com.libremobileos.sidebar.service
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
@@ -35,6 +34,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.android.internal.graphics.ColorUtils
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.libremobileos.sidebar.app.SidebarApplication
+import com.libremobileos.sidebar.app.SidebarAppLauncher
 import com.libremobileos.sidebar.bean.AppInfo
 import com.libremobileos.sidebar.ui.theme.SidebarTheme
 import com.libremobileos.sidebar.utils.Logger
@@ -83,8 +83,6 @@ class SidebarView(
         private const val DRAWER_BLUR_DP = 34
         private const val SHADOW_ELEVATION_DP = 8
         private const val SHADOW_PADDING_DP = 12
-        private const val PACKAGE = "com.libremobileos.freeform"
-        private const val ACTION = "com.libremobileos.freeform.START_FREEFORM"
         private const val TAG = "SidebarView"
     }
 
@@ -223,13 +221,7 @@ class SidebarView(
     }
 
     private fun launchAppInFreeform(appInfo: AppInfo) {
-        val intent = Intent(ACTION).apply {
-            setPackage(PACKAGE)
-            putExtra("packageName", appInfo.packageName)
-            putExtra("activityName", appInfo.activityName)
-            putExtra("userId", appInfo.userId)
-        }
-        context.sendBroadcast(intent)
+        SidebarAppLauncher.open(context, appInfo)
         removeView()
     }
 

@@ -1,12 +1,12 @@
 package com.libremobileos.sidebar.ui.all_app
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import com.libremobileos.sidebar.app.SidebarAppLauncher
 import com.libremobileos.sidebar.bean.AppInfo
 import com.libremobileos.sidebar.ui.theme.SidebarTheme
 import com.libremobileos.sidebar.utils.Logger
@@ -20,8 +20,6 @@ class AllAppActivity: ComponentActivity() {
     private val viewModel: AllAppViewModel by viewModels { AllAppViewModel.Factory }
 
     companion object {
-        private const val PACKAGE = "com.libremobileos.freeform"
-        private const val ACTION = "com.libremobileos.freeform.START_FREEFORM"
         private const val TAG = "AllAppActivity"
     }
 
@@ -46,13 +44,7 @@ class AllAppActivity: ComponentActivity() {
     }
 
     private fun onClick(appInfo: AppInfo) {
-        val intent = Intent(ACTION).apply {
-            setPackage(PACKAGE)
-            putExtra("packageName", appInfo.packageName)
-            putExtra("activityName", appInfo.activityName)
-            putExtra("userId", appInfo.userId)
-        }
-        sendBroadcast(intent)
+        SidebarAppLauncher.open(this, appInfo)
         finish()
     }
 }
