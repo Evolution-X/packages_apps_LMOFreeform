@@ -34,6 +34,7 @@ import com.android.settingslib.spa.framework.compose.LocalNavController
 import com.android.settingslib.spa.framework.compose.NavControllerWrapper
 import com.android.settingslib.spa.widget.scaffold.SettingsScaffold
 import com.libremobileos.sidebar.R
+import com.libremobileos.sidebar.service.SidebarService
 
 @Composable
 fun SidebarCustomizationSettingsPage(
@@ -42,17 +43,17 @@ fun SidebarCustomizationSettingsPage(
     onSettingChanged: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
-    var transparency by remember { mutableStateOf(sharedPrefs.getFloat("slider_transparency", 0.8f)) }
+    var transparency by remember { mutableStateOf(sharedPrefs.getFloat("slider_transparency", SidebarService.DEFAULT_HANDLE_OPACITY)) }
     var sliderLength by remember { mutableStateOf(sharedPrefs.getInt("slider_length", 200)) }
     var position by remember { mutableStateOf(sharedPrefs.getInt("sideline_position_x", 1)) }
     var columnCount by remember { mutableStateOf(sharedPrefs.getInt("sidebar_columns", 1)) }
     var sliderWidth by remember { mutableStateOf(sharedPrefs.getInt("slider_width", 100)) }
-    var iconSize by remember { mutableStateOf(sharedPrefs.getInt("sidebar_icon_size", 40)) }
-    var iconPadding by remember { mutableStateOf(sharedPrefs.getInt("sidebar_icon_padding", 7)) }
+    var iconSize by remember { mutableStateOf(sharedPrefs.getInt("sidebar_icon_size", SidebarService.DEFAULT_ICON_SIZE)) }
+    var iconPadding by remember { mutableStateOf(sharedPrefs.getInt("sidebar_icon_padding", SidebarService.DEFAULT_ICON_PADDING)) }
     var columnSpacing by remember { mutableStateOf(sharedPrefs.getInt("sidebar_column_spacing", 4)) }
-    var cornerRadius by remember { mutableStateOf(sharedPrefs.getFloat("sidebar_corner_radius", 24f)) }
+    var cornerRadius by remember { mutableStateOf(sharedPrefs.getFloat("sidebar_corner_radius", SidebarService.DEFAULT_CORNER_RADIUS)) }
     var backgroundTransparency by remember {
-        mutableStateOf(sharedPrefs.getFloat("sidebar_background_transparency", 0.8f))
+        mutableStateOf(sharedPrefs.getFloat("sidebar_background_transparency", SidebarService.DEFAULT_DRAWER_OPACITY))
     }
     var showShadow by remember { mutableStateOf(sharedPrefs.getBoolean("sidebar_show_shadow", true)) }
     var tapToOpen by remember { mutableStateOf(sharedPrefs.getBoolean("sidebar_tap_to_open", false)) }
@@ -264,9 +265,17 @@ fun SidebarCustomizationSettingsPage(
                 item {
                     OutlinedButton(
                         onClick = {
-                            transparency = 0.8f; sliderLength = 200; position = 1; columnCount = 1
-                            sliderWidth = 100; iconSize = 40; iconPadding = 7; columnSpacing = 4
-                            cornerRadius = 24f; backgroundTransparency = 0.8f; showShadow = true
+                            transparency = SidebarService.DEFAULT_HANDLE_OPACITY
+                            sliderLength = 200
+                            position = 1
+                            columnCount = 1
+                            sliderWidth = 100
+                            iconSize = SidebarService.DEFAULT_ICON_SIZE
+                            iconPadding = SidebarService.DEFAULT_ICON_PADDING
+                            columnSpacing = 4
+                            cornerRadius = SidebarService.DEFAULT_CORNER_RADIUS
+                            backgroundTransparency = SidebarService.DEFAULT_DRAWER_OPACITY
+                            showShadow = true
                             tapToOpen = false
                             swipeToOpen = true
                             hideOnGameSpace = false

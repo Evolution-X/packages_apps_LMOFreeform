@@ -88,6 +88,12 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         private const val OFFSET_LANDSCAPE = 0
         private const val SIDELINE_AUTO_HIDE_DELAY_MS = 5_000L
 
+        const val DEFAULT_HANDLE_OPACITY = 0.8f
+        const val DEFAULT_ICON_SIZE = 40
+        const val DEFAULT_ICON_PADDING = 7
+        const val DEFAULT_CORNER_RADIUS = 24f
+        const val DEFAULT_DRAWER_OPACITY = 0.8f
+
         const val SLIDER_TRANSPARENCY = "slider_transparency"
         const val SLIDER_LENGTH = "slider_length"
         const val SIDEBAR_COLUMNS = "sidebar_columns"
@@ -187,7 +193,7 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             }
             SLIDER_TRANSPARENCY -> {
                 if (isShowingSideline) {
-                    val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, 1.0f)
+                    val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, DEFAULT_HANDLE_OPACITY)
                     sideLineView.alpha = if (isSidelineAutoHidden) 0f else transparency
                 }
             }
@@ -328,7 +334,7 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             windowAnimations = android.R.style.Animation_Dialog
         }
 
-        val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, 1.0f)
+        val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, DEFAULT_HANDLE_OPACITY)
         sideLineView.alpha = transparency
 
         sideLineView.setSystemGestureExclusionRects(
@@ -463,7 +469,7 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (!isShowingSideline || isShowingSidebar) return
 
         handler.removeCallbacks(hideSidelineRunnable)
-        val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, 1.0f)
+        val transparency = sharedPrefs.getFloat(SLIDER_TRANSPARENCY, DEFAULT_HANDLE_OPACITY)
         sideLineView.animate().cancel()
         sideLineView.animate()
             .translationX(0f)
