@@ -93,6 +93,8 @@ class RightViewClickListener(private val displayId: Int) : View.OnClickListener 
 
 class ScaleTouchListener(private val window: FreeformWindow, private val isRight: Boolean = true): View.OnTouchListener {
     private var startX = 0.0f
+    private var startY = 0.0f
+    private var resizePointerId = MotionEvent.INVALID_POINTER_ID
     private var startWidth = 0
     private var startHeight = 0
     private var startLayoutWidth = 0
@@ -101,23 +103,28 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
     private var startWindowY = 0
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, event: MotionEvent): Boolean {
-        when (event.action) {
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 window.bringToFront()
                 startX = event.rawX
+                startY = event.rawY
+                resizePointerId = event.getPointerId(0)
                 startWidth = window.freeformRootView.layoutParams.width
                 startHeight = window.freeformRootView.layoutParams.height
                 startLayoutWidth = window.freeformLayout.width.takeIf { it > 0 } ?: startWidth
                 startLayoutHeight = window.freeformLayout.height.takeIf { it > 0 } ?: startHeight
                 startWindowX = window.windowParams.x
                 startWindowY = window.windowParams.y
-                window.freeformRootView.visibility = View.INVISIBLE
-                window.veilView.visibility = View.VISIBLE
+                window.beginResize()
             }
             MotionEvent.ACTION_MOVE -> {
-                val xDelta = if (isRight) (event.rawX - startX) else (startX - event.rawX)
+                val pointerIndex = event.findPointerIndex(resizePointerId)
+                if (pointerIndex == -1) return true
+                val rawX = event.getRawX(pointerIndex)
+                val xDelta = if (isRight) rawX - startX else startX - rawX
                 window.resizeFreeformTo(
                     startWidth + xDelta,
+                    startHeight + event.getRawY(pointerIndex) - startY,
                     isRight,
                     startWidth,
                     startHeight,
@@ -127,26 +134,17 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
                     startWindowY
                 )
             }
-            MotionEvent.ACTION_UP -> {
-                if (window.freeformView.surfaceTexture != null) {
-                    window.freeformConfig.width = window.freeformRootView.layoutParams.width
-                    window.freeformConfig.height = window.freeformRootView.layoutParams.height
-                    window.postOnHandler { makeSureFreeformInScreen() }
-                    // Resize only the overlay. Keeping the virtual display and its buffer at
-                    // their initial size prevents apps from receiving a display config change.
-                    window.measureScale(updateDisplaySize = false)
-                    window.postOnHandlerDelayed(250) {
-                        freeformRootView.visibility = View.VISIBLE
-                        veilView.visibility = View.GONE
-                    }
-                } else {
-                    window.freeformRootView.visibility = View.VISIBLE
-                    window.veilView.visibility = View.GONE
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == resizePointerId) {
+                    resizePointerId = MotionEvent.INVALID_POINTER_ID
+                    window.finishResize()
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                window.freeformRootView.visibility = View.VISIBLE
-                window.veilView.visibility = View.GONE
+                if (resizePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    resizePointerId = MotionEvent.INVALID_POINTER_ID
+                    window.cancelResize(startWidth, startHeight, startWindowX, startWindowY)
+                }
             }
         }
         return true

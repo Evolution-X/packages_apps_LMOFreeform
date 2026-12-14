@@ -19,7 +19,5 @@ data class FreeformConfig @JvmOverloads constructor(
     var inHangUpY: Int = -1,
     //小窗屏幕宽高，与view的比例
     var freeformWidth: Int = 1080,
-    var freeformHeight: Int = 1920,
-    //小窗屏幕尺寸/小窗界面尺寸
-    var scale: Float = 1.0f
+    var freeformHeight: Int = 1920
 )
