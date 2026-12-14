@@ -18,8 +18,7 @@ import android.view.DisplayShape;
 import android.view.Surface;
 import android.view.SurfaceControl;
 
-import java.io.PrintWriter;
-
+import com.android.internal.annotations.GuardedBy;
 import com.android.server.display.utils.DebugTransactionDetails;
 import com.libremobileos.freeform.ILMOFreeformDisplayCallback;
 
@@ -30,35 +29,11 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
 
     private final ArrayMap<IBinder, FreeformDisplayDevice> mFreeformDisplayDevices =
             new ArrayMap<>();
-    private final ArrayMap<FreeformDisplayDevice, ILMOFreeformDisplayCallback> lmoFreeformDisplayCallbackArrayMap =
-            new ArrayMap<>();
+    private int mNextDisplayIndex;
 
-    private final Handler mHandler;
-    private final Handler mUiHandler;
-    private final LogicalDisplayMapper mLogicalDisplayMapper;
-
-    public LMOFreeformDisplayAdapter(
-            DisplayManagerService.SyncRoot syncRoot,
-            Context context,
-            Handler handler,
-            DisplayDeviceRepository listener,
-            LogicalDisplayMapper logicalDisplayMapper,
-            Handler uiHandler
-    ) {
+    public LMOFreeformDisplayAdapter(DisplayManagerService.SyncRoot syncRoot,
+            Context context, Handler handler, DisplayDeviceRepository listener) {
         super(syncRoot, context, handler, listener, TAG);
-        mHandler = handler;
-        mUiHandler = uiHandler;
-        mLogicalDisplayMapper = logicalDisplayMapper;
-    }
-
-    @Override
-    public void dumpLocked(PrintWriter pw) {
-        super.dumpLocked(pw);
-    }
-
-    @Override
-    public void registerLocked() {
-        super.registerLocked();
     }
 
     /**
@@ -69,36 +44,53 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
                                      boolean secure, boolean ownContentOnly, boolean shouldShowSystemDecorations,
                                      Surface surface, float refreshRate, long presentationDeadlineNanos) {
         synchronized (getSyncRoot()) {
-            IBinder appToken = callback.asBinder();
-            FreeformFlags flags = new FreeformFlags(secure, ownContentOnly, shouldShowSystemDecorations);
-            IBinder displayToken = DisplayControl.createVirtualDisplay(name, flags.mSecure,
-                    true /* optimizeForPower */, UNIQUE_ID_PREFIX + name, Process.SYSTEM_UID,
+            final IBinder appToken = callback.asBinder();
+            if (mFreeformDisplayDevices.containsKey(appToken)) {
+                throw new IllegalStateException("Freeform display already exists for this token");
+            }
+            if (width <= 0 || height <= 0 || densityDpi <= 0) {
+                throw new IllegalArgumentException("Invalid freeform display dimensions");
+            }
+            final FreeformFlags flags =
+                    new FreeformFlags(secure, ownContentOnly, shouldShowSystemDecorations);
+            final String uniqueId = UNIQUE_ID_PREFIX + name + ":" + mNextDisplayIndex++;
+            final IBinder displayToken = DisplayControl.createVirtualDisplay(name, flags.mSecure,
+                    true /* optimizeForPower */, uniqueId, Process.SYSTEM_UID,
                     true /* includeContentFromAllUids */, refreshRate);
-            FreeformDisplayDevice device = new FreeformDisplayDevice(displayToken, UNIQUE_ID_PREFIX + name, width, height, densityDpi,
-                    refreshRate, presentationDeadlineNanos,
-                    flags, surface, new Callback(callback, mHandler), callback.asBinder());
-
-            sendDisplayDeviceEventLocked(device, DISPLAY_DEVICE_EVENT_ADDED);
-            mFreeformDisplayDevices.put(appToken, device);
-            lmoFreeformDisplayCallbackArrayMap.put(device, callback);
-
-            mHandler.postDelayed(() -> {
-                LogicalDisplay display = mLogicalDisplayMapper.getDisplayLocked(device);
-                Slog.i(TAG, "findLogicalDisplayForDevice " + display);
-                try {
-                    callback.onDisplayAdd(display.getDisplayIdLocked());
-                } catch (Exception ignored) {
-
-                }
-            }, 500);
-
+            if (displayToken == null) {
+                throw new IllegalStateException("Could not create a freeform display");
+            }
+            final FreeformDisplayDevice device = new FreeformDisplayDevice(displayToken, uniqueId,
+                    width, height, densityDpi, refreshRate, presentationDeadlineNanos, flags,
+                    surface, new Callback(callback, getHandler()), appToken);
             try {
                 appToken.linkToDeath(device, 0);
-            } catch (RemoteException ex) {
-                mFreeformDisplayDevices.remove(appToken);
-                device.destroyLocked(false);
+            } catch (RemoteException e) {
+                device.destroyLocked(false /* binderAlive */);
+                return;
             }
+            mFreeformDisplayDevices.put(appToken, device);
+            sendDisplayDeviceEventLocked(device, DISPLAY_DEVICE_EVENT_ADDED);
         }
+    }
+
+    @GuardedBy("getSyncRoot()")
+    void onLogicalDisplayAddedLocked(LogicalDisplay display) {
+        if (!(display.getPrimaryDisplayDeviceLocked() instanceof FreeformDisplayDevice device)
+                || mFreeformDisplayDevices.get(device.mAppToken) != device
+                || device.mDisplayAddedReported) {
+            return;
+        }
+        device.mDisplayAddedReported = true;
+        final int displayId = display.getDisplayIdLocked();
+        getHandler().post(() -> {
+            synchronized (getSyncRoot()) {
+                if (mFreeformDisplayDevices.get(device.mAppToken) != device) {
+                    return;
+                }
+            }
+            device.mCallback.dispatchDisplayAdded(displayId);
+        });
     }
 
     public void resizeFreeform(IBinder appToken,
@@ -116,24 +108,11 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
         synchronized (getSyncRoot()) {
             FreeformDisplayDevice device = mFreeformDisplayDevices.remove(appToken);
             if (device != null) {
-                lmoFreeformDisplayCallbackArrayMap.remove(device);
-
                 device.destroyLocked(true);
                 appToken.unlinkToDeath(device, 0);
                 sendDisplayDeviceEventLocked(device, DISPLAY_DEVICE_EVENT_REMOVED);
                 Slog.i(TAG, "release freeform display: " + device.mName);
             }
-        }
-    }
-
-    public Handler getUiHandler() {
-        return mUiHandler;
-    }
-
-    private void handleBinderDiedLocked(IBinder appToken) {
-        FreeformDisplayDevice device = mFreeformDisplayDevices.remove(appToken);
-        if (device != null) {
-            lmoFreeformDisplayCallbackArrayMap.remove(device);
         }
     }
 
@@ -156,6 +135,7 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
         protected final IBinder mAppToken;
 
         private int mPendingChanges;
+        private boolean mDisplayAddedReported;
 
         FreeformDisplayDevice(IBinder displayToken, String uniqueId,
                               int width, int height, int density,
@@ -181,14 +161,14 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
 
         public void resizeLocked(int width, int height, int densityDpi) {
             if (mWidth != width || mHeight != height || mDensityDpi != densityDpi) {
-                sendDisplayDeviceEventLocked(this, DISPLAY_DEVICE_EVENT_CHANGED);
-                sendTraversalRequestLocked();
                 mWidth = width;
                 mHeight = height;
                 mMode = createMode(width, height, mRefreshRate);
                 mDensityDpi = densityDpi;
                 mInfo = null;
                 mPendingChanges |= PENDING_RESIZE;
+                sendDisplayDeviceEventLocked(this, DISPLAY_DEVICE_EVENT_CHANGED);
+                sendTraversalRequestLocked();
             }
         }
 
@@ -230,7 +210,10 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
         @Override
         public void binderDied() {
             synchronized (getSyncRoot()) {
-                handleBinderDiedLocked(mAppToken);
+                if (mFreeformDisplayDevices.get(mAppToken) != this) {
+                    return;
+                }
+                mFreeformDisplayDevices.remove(mAppToken);
                 Slog.i(TAG, "Freeform display device released because application token died: "
                         + mAppToken);
                 destroyLocked(false);
@@ -252,8 +235,8 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
                 mInfo.densityDpi = mDensityDpi;
                 mInfo.xDpi = mDensityDpi;
                 mInfo.yDpi = mDensityDpi;
-                mInfo.presentationDeadlineNanos = mDisplayPresentationDeadlineNanos +
-                        1000000000L / (int) mRefreshRate;   // display's deadline + 1 frame
+                mInfo.presentationDeadlineNanos = mDisplayPresentationDeadlineNanos
+                        + (mRefreshRate > 0 ? (long) (1_000_000_000d / mRefreshRate) : 0);
                 //mInfo.flags = DisplayDeviceInfo.FLAG_PRESENTATION;
                 if (mFlags.mSecure) {
                     mInfo.flags |= DisplayDeviceInfo.FLAG_SECURE;
@@ -332,6 +315,14 @@ public class LMOFreeformDisplayAdapter extends DisplayAdapter {
                 }
             } catch (RemoteException e) {
                 Slog.w(TAG, "Failed to notify listener of freeform display event." + e);
+            }
+        }
+
+        void dispatchDisplayAdded(int displayId) {
+            try {
+                mCallback.onDisplayAdd(displayId);
+            } catch (RemoteException e) {
+                Slog.w(TAG, "Could not report freeform display " + displayId, e);
             }
         }
 
