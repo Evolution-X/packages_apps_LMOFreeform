@@ -192,8 +192,6 @@ class SidebarView(
                 }
             }
         }.apply {
-            setViewTreeLifecycleOwner(this@SidebarView)
-            setViewTreeSavedStateRegistryOwner(this@SidebarView)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         }
         val showShadow = sharedPrefs.getBoolean(SidebarService.SIDEBAR_SHOW_SHADOW, true)
@@ -209,6 +207,8 @@ class SidebarView(
             if (showShadow) elevation = SHADOW_ELEVATION_DP * density
         }
         windowView = FrameLayout(context).apply {
+            setViewTreeLifecycleOwner(this@SidebarView)
+            setViewTreeSavedStateRegistryOwner(this@SidebarView)
             // Leave room for the rounded panel's shadow inside the overlay surface.
             clipChildren = false
             clipToPadding = false
