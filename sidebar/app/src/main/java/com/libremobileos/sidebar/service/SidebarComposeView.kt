@@ -136,7 +136,8 @@ private fun SidebarItemView(
                     painter = rememberDrawablePainter(
                         drawable = item.appInfo.icon
                     ),
-                    contentDescription = item.appInfo.label,
+                    contentDescription = stringResource(R.string.sidebar_all_apps_description),
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .size(iconSize.dp)
                         .clickable {
@@ -159,6 +160,7 @@ private fun SidebarItemView(
                 Icon(
                     painter = painterResource(R.drawable.edit_24px),
                     contentDescription = stringResource(R.string.sidebar_settings_description),
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .size((iconSize - 4).dp)
                         .clickable {
