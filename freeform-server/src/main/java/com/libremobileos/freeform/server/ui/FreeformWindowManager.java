@@ -39,29 +39,29 @@ public class FreeformWindowManager {
             String packageName, String activityName, int userId, int taskId,
             PendingIntent pendingIntent, int width, int height, int densityDpi) {
         AppConfig appConfig = new AppConfig(packageName, activityName, pendingIntent, userId, taskId);
-        FreeformConfig freeformConfig = new FreeformConfig(width, height, densityDpi);
-        FreeformWindow window = new FreeformWindow(handler, context, appConfig, freeformConfig);
-        dlog(TAG, "addWindow: " + packageName + "/" + activityName + ", freeformId=" + window.getFreeformId()
-                + ", existing freeformWindows=" + freeformWindows);
-        FreeformWindow oldWindow = freeformWindows.get(window.getFreeformId());
+        final String freeformId = appConfig.getId();
+        final FreeformWindow oldWindow = freeformWindows.get(freeformId);
+        if (oldWindow != null && oldWindow.showExistingWindow(taskId)) {
+            return;
+        }
         if (oldWindow != null) {
             oldWindow.close();
-            oldWindow.destroy("addWindow", false);
         }
-        freeformWindows.put(window.getFreeformId(), window);
+
+        final FreeformConfig freeformConfig = new FreeformConfig(width, height, densityDpi);
+        final FreeformWindow window = new FreeformWindow(handler, context, appConfig, freeformConfig);
+        freeformWindows.put(freeformId, window);
     }
 
-    /**
-     * @param freeformId packageName,activityName,userId
-     */
-    public static void removeWindow(String freeformId, Boolean close) {
-        FreeformWindow removedWindow = freeformWindows.remove(freeformId);
-        if (close && removedWindow != null)
-            removedWindow.close();
+    public static void closeWindow(String freeformId) {
+        final FreeformWindow window = freeformWindows.get(freeformId);
+        if (window != null) {
+            window.close();
+        }
     }
 
-    public static void removeWindow(String freeformId) {
-        removeWindow(freeformId, false /*close*/);
+    public static void removeWindow(FreeformWindow window) {
+        freeformWindows.remove(window.getFreeformId(), window);
     }
 
     public static synchronized boolean attachWindowView(FreeformWindow window) {

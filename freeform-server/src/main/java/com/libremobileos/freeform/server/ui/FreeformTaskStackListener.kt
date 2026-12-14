@@ -1,7 +1,8 @@
 package com.libremobileos.freeform.server.ui
 
 import android.app.ActivityManager
-import android.app.ITaskStackListener
+import android.app.ActivityTaskManager
+import android.app.TaskStackListener
 import android.content.ComponentName
 import android.util.Slog
 import android.view.Display
@@ -11,9 +12,9 @@ import com.libremobileos.freeform.server.util.Debug.dlog
 class FreeformTaskStackListener(
     private val displayId: Int,
     private val window: FreeformWindow
-) : ITaskStackListener.Stub() {
+) : TaskStackListener() {
 
-    var taskId = -1
+    @Volatile var taskId = ActivityTaskManager.INVALID_TASK_ID
 
     companion object {
         private const val TAG = "LMOFreeform/FreeformTaskStackListener"
@@ -70,7 +71,7 @@ class FreeformTaskStackListener(
         if (this.taskId == taskId) {
             dlog(TAG, "onTaskRemoved $taskId")
             window.postOnHandler { 
-                destroy("onTaskRemoved", shouldRemoveTask = true)
+                destroy("onTaskRemoved")
             }
         }
     }
@@ -107,7 +108,6 @@ class FreeformTaskStackListener(
         if (this.displayId == displayId) {
             taskId = taskInfo.taskId
             dlog(TAG, "onTaskRemovalStarted $taskId")
-            // window.removeView()
         }
     }
 

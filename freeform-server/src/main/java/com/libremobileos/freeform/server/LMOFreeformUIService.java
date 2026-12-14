@@ -74,10 +74,8 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
             throw new SecurityException("Caller must be system");
         }
         Slog.d(TAG, "startAppInLMOFreeform: " + packageName + "/" + activityName + ", taskId=" + taskId);
-        FreeformWindowManager.addWindow(
-                handler, systemContext,
-                packageName, activityName, userId, taskId, pendingIntent,
-                width, height, densityDpi);
+        handler.post(() -> FreeformWindowManager.addWindow(handler, systemContext,
+                packageName, activityName, userId, taskId, pendingIntent, width, height, densityDpi));
     }
 
     @Override
@@ -85,7 +83,7 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
         if (Binder.getCallingUid() != SYSTEM_UID) {
             throw new SecurityException("Caller must be system");
         }
-        FreeformWindowManager.removeWindow(freeformId, true /*close*/);
+        handler.post(() -> FreeformWindowManager.closeWindow(freeformId));
     }
 
     @Override
