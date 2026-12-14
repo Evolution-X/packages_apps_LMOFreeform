@@ -301,11 +301,11 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onRemove() {
                 logger.d("sidebar view removed")
                 sidebarView = null
-                val hideOnGameSpace = sharedPrefs.getBoolean(SIDEBAR_HIDE_ON_GAMESPACE, false)
-                if (isShowingSidebar && showSideline && !(isGameSpaceActive && hideOnGameSpace)) {
-                    animateShowSideline()
-                }
                 isShowingSidebar = false
+                val hideOnGameSpace = sharedPrefs.getBoolean(SIDEBAR_HIDE_ON_GAMESPACE, false)
+                if (showSideline && !(isGameSpaceActive && hideOnGameSpace)) {
+                    showSidelineForInteraction()
+                }
             }
         })
 
@@ -454,12 +454,8 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     private fun animateHideSideline() {
         logger.d("animateHideSideline")
+        sideLineView.animate().cancel()
         sideLineView.animate().translationX(sidelinePositionX * 1.0f * SIDELINE_WIDTH).setDuration(300).start()
-    }
-
-    private fun animateShowSideline() {
-        logger.d("animateShowSideline")
-        showSidelineForInteraction()
     }
 
     private fun noteSidelineInteraction() {
