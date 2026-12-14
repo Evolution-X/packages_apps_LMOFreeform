@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.LiveData
 import com.libremobileos.sidebar.room.MyDatabase.Companion.getDatabase
 import kotlinx.coroutines.flow.Flow
-import java.lang.Exception
 
 /**
  * @author sunshine
@@ -15,9 +14,7 @@ class DatabaseRepository(context: Context) {
     private val sidebarAppsDao: SidebarAppsDao
 
     fun insertSidebarApp(packageName: String, activityName: String, userId: Int) {
-        try {
-            sidebarAppsDao.insert(packageName, activityName, userId)
-        }catch (e: Exception) { }
+        sidebarAppsDao.insert(SidebarAppsEntity(0, packageName, activityName, userId))
     }
 
     fun deleteSidebarApp(packageName: String, activityName: String, userId: Int) {

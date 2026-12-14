@@ -3,6 +3,8 @@ package com.libremobileos.sidebar.room
 import androidx.lifecycle.LiveData
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -14,22 +16,22 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface SidebarAppsDao {
 
-    @Query("INSERT INTO SidebarAppsEntity(packageName, activityName, userId) VALUES(:packageName, :activityName, :userId)")
-    fun insert(packageName: String, activityName: String, userId: Int)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insert(entity: SidebarAppsEntity)
 
     @Query("DELETE FROM SidebarAppsEntity WHERE packageName = :packageName and activityName = :activityName and userId = :userId")
     fun delete(packageName: String, activityName: String, userId: Int)
 
-    @Query("SELECT * FROM SidebarAppsEntity")
+    @Query("SELECT * FROM SidebarAppsEntity ORDER BY sortNum")
     fun getAll() : LiveData<List<SidebarAppsEntity>?>
 
-    @Query("SELECT * FROM SidebarAppsEntity")
+    @Query("SELECT * FROM SidebarAppsEntity ORDER BY sortNum")
     fun getAllByFlow() : Flow<List<SidebarAppsEntity>?>
 
     @Query("SELECT packageName FROM SidebarAppsEntity")
     fun getAllName() : LiveData<List<String>?>
 
-    @Query("SELECT * FROM SidebarAppsEntity")
+    @Query("SELECT * FROM SidebarAppsEntity ORDER BY sortNum")
     fun getAllWithoutLiveData() : List<SidebarAppsEntity>?
 
     @Query("SELECT COUNT(*) FROM SidebarAppsEntity")
