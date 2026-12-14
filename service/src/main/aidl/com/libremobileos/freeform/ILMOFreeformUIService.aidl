@@ -25,4 +25,6 @@ interface ILMOFreeformUIService {
     boolean ping() = 5;
     // Hide the floating windows while recents is covering the display.
     void setRecentsVisible(boolean visible) = 6;
+    // New clients identify the overview surface so visibility is cleared on client death.
+    void setRecentsVisibilityForClient(IBinder clientToken, boolean visible) = 7;
 }

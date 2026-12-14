@@ -1,9 +1,8 @@
 package com.libremobileos.freeform.server;
 
-import static android.content.Context.CONTEXT_IGNORE_SECURITY;
-import static android.content.Context.CONTEXT_INCLUDE_CODE;
 import static android.os.Process.SYSTEM_UID;
 
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -16,14 +15,11 @@ import android.os.IBinder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
-import android.util.ArrayMap;
+import android.os.UserHandle;
 import android.util.Slog;
 import android.view.Surface;
 
-import java.util.Map;
-
 import com.android.server.ServiceThread;
-
 import com.libremobileos.freeform.ILMOFreeformDisplayCallback;
 import com.libremobileos.freeform.ILMOFreeformUIService;
 import com.libremobileos.freeform.server.ui.FreeformWindowManager;
@@ -32,23 +28,27 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
 
     private static final String TAG = "LMOFreeform/LMOFreeformUIService";
     private static final String SERVICE_NAME = "lmo_freeform";
+    private static final String START_FREEFORM_PERMISSION =
+            "com.libremobileos.permission.START_FREEFORM";
 
     private Context systemContext = null;
     private DisplayManagerInternal displayManager = null;
     private LMOFreeformService lmoFreeformService = null;
-    // private Handler uiHandler = null;
     // Freeform windows live inside system_server, so hosting them on the main looper means
     // every slow bit of freeform work (layout inflation, icon loading, input injection) freezes
     // the whole system and can even make system_server ANR. Give them their own looper instead.
     private Handler handler = null;
+
+    // Accessed only on the freeform UI handler.
+    private RecentsClient mRecentsClient;
+    private boolean mLegacyRecentsVisible;
+
     public LMOFreeformUIService(Context context, DisplayManagerInternal displayManager, LMOFreeformService lmoFreeformService) {
         if (null == context || null == displayManager || null == lmoFreeformService) return;
 
         this.systemContext = context;
         this.displayManager = displayManager;
         this.lmoFreeformService = lmoFreeformService;
-        // this.uiHandler = displayManager.getUiHandler();
-        // this.handler = displayManager.getHandler();
         ServiceThread thread = new ServiceThread(
                 "LMOFreeformUIService", Process.THREAD_PRIORITY_DISPLAY, true /*allowIo*/);
         thread.start();
@@ -57,9 +57,6 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
         SystemServiceHolder.init();
         try {
             ServiceManager.addService(SERVICE_NAME, this);
-            Map<String, IBinder> cache = new ArrayMap<>();
-            cache.put(SERVICE_NAME, this);
-            ServiceManager.initServiceCache(cache);
             Slog.i(TAG, "add SystemService: " + ServiceManager.getService(SERVICE_NAME));
         } catch (Exception e) {
             Slog.e(TAG, "add " + SERVICE_NAME + " service failed: " + e);
@@ -132,10 +129,76 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
     @Override
     public void setRecentsVisible(boolean visible) {
         enforceCanReportRecents();
-        if (handler == null) {
+        handler.post(() -> {
+            mLegacyRecentsVisible = visible;
+            updateRecentsVisibility();
+        });
+    }
+
+    @Override
+    public void setRecentsVisibilityForClient(IBinder clientToken, boolean visible) {
+        if (clientToken == null) {
+            throw new IllegalArgumentException("Missing recents client token");
+        }
+        final int uid = Binder.getCallingUid();
+        if (visible) {
+            enforceCanReportRecents();
+            handler.post(() -> showRecentsForClient(clientToken, uid));
+        } else {
+            handler.post(() -> {
+                if (mRecentsClient != null && mRecentsClient.token.equals(clientToken)
+                        && mRecentsClient.uid == uid) {
+                    clearRecentsClient(mRecentsClient);
+                }
+            });
+        }
+    }
+
+    private void showRecentsForClient(IBinder clientToken, int uid) {
+        if (mRecentsClient != null && mRecentsClient.token.equals(clientToken)
+                && mRecentsClient.uid == uid) {
             return;
         }
-        handler.post(() -> FreeformWindowManager.setRecentsVisible(visible));
+
+        final RecentsClient client = new RecentsClient(clientToken, uid);
+        try {
+            clientToken.linkToDeath(client, 0);
+        } catch (RemoteException e) {
+            return;
+        }
+        if (mRecentsClient != null) {
+            mRecentsClient.token.unlinkToDeath(mRecentsClient, 0);
+        }
+        mRecentsClient = client;
+        updateRecentsVisibility();
+    }
+
+    private void clearRecentsClient(RecentsClient client) {
+        if (mRecentsClient != client) {
+            return;
+        }
+        client.token.unlinkToDeath(client, 0);
+        mRecentsClient = null;
+        updateRecentsVisibility();
+    }
+
+    private void updateRecentsVisibility() {
+        FreeformWindowManager.setRecentsVisible(mLegacyRecentsVisible || mRecentsClient != null);
+    }
+
+    private final class RecentsClient implements IBinder.DeathRecipient {
+        final IBinder token;
+        final int uid;
+
+        RecentsClient(IBinder token, int uid) {
+            this.token = token;
+            this.uid = uid;
+        }
+
+        @Override
+        public void binderDied() {
+            handler.post(() -> clearRecentsClient(this));
+        }
     }
 
     private void enforceCanReportRecents() {
@@ -143,35 +206,22 @@ public class LMOFreeformUIService extends ILMOFreeformUIService.Stub {
         if (callingUid == SYSTEM_UID) {
             return;
         }
+        systemContext.enforceCallingPermission(START_FREEFORM_PERMISSION,
+                "Reporting freeform recents visibility");
         final long ident = Binder.clearCallingIdentity();
         try {
-            if (!isHomeUid(callingUid)) {
-                throw new SecurityException("Caller must be system or the home app");
+            final int userId = UserHandle.getUserId(callingUid);
+            final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME);
+            final ResolveInfo home = systemContext.getPackageManager().resolveActivityAsUser(
+                    homeIntent, PackageManager.MATCH_DEFAULT_ONLY, userId);
+            if (userId != ActivityManager.getCurrentUser() || home == null
+                    || home.activityInfo == null
+                    || home.activityInfo.applicationInfo.uid != callingUid) {
+                throw new SecurityException("Caller must be the current user's home app");
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
         }
-    }
-
-    private boolean isHomeUid(int uid) {
-        if (systemContext == null) {
-            return false;
-        }
-        final Intent homeIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        final ResolveInfo home = systemContext.getPackageManager().resolveActivity(
-                homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
-        if (home == null || home.activityInfo == null) {
-            return false;
-        }
-        final String[] packages = systemContext.getPackageManager().getPackagesForUid(uid);
-        if (packages == null) {
-            return false;
-        }
-        for (String pkg : packages) {
-            if (home.activityInfo.packageName.equals(pkg)) {
-                return true;
-            }
-        }
-        return false;
     }
 }
