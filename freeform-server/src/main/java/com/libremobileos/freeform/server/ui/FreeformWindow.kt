@@ -27,7 +27,6 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import com.android.internal.policy.SystemBarUtils
 import com.android.server.LocalServices
 import com.android.server.ServiceThread
 import com.android.server.wm.WindowManagerInternal
@@ -106,17 +105,12 @@ class FreeformWindow(
                     "${info.logicalWidth}x${info.logicalHeight}"
             )
             val wasDisplayLandscape = isDisplayLandscape()
-            val wasAppLandscape = appIsLandscape
             updateDefaultDisplaySize(info)
             val generation = ++rotationGeneration
-            if (followsDisplayOrientation) {
-                appIsLandscape = isDisplayLandscape()
-            }
-            val rotateContent = wasAppLandscape != appIsLandscape
             val resetPosition = wasDisplayLandscape != isDisplayLandscape()
             FreeformWindowManager.runWhenHostMatchesSize(defaultDisplayWidth, defaultDisplayHeight) {
                 if (destroyed || rotationGeneration != generation) return@runWhenHostMatchesSize
-                resizeForOrientationChange(rotateContent, resetPosition)
+                resizeForOrientationChange(rotateContent = false, resetPosition = resetPosition)
                 if (freeformConfig.isHangUp) toMinimizedIcon()
             }
         }
@@ -124,7 +118,7 @@ class FreeformWindow(
     private lateinit var appPackageName: String
     private var appIcon: Drawable? = null
     private var appIsLandscape = false
-    private var followsDisplayOrientation = true
+    private var hasUserResized = false
     private var hangUpAnimationRunning = false
     private var rotationGeneration = 0
 
@@ -140,8 +134,12 @@ class FreeformWindow(
         private const val MINIMIZED_CONTAINER_WIDTH_DP = 88
         private const val MINIMIZED_CONTAINER_HEIGHT_DP = 72
         private const val MINIMIZED_PEEK_OFFSET_DP = 24
-        private const val INITIAL_WINDOW_SIZE_FRACTION = 0.6f
+        private const val PORTRAIT_WINDOW_WIDTH_FRACTION = 0.8f
+        private const val PORTRAIT_WINDOW_HEIGHT_FRACTION = 0.6f
+        private const val LANDSCAPE_PORTRAIT_WINDOW_ASPECT = 0.62f
+        private const val LANDSCAPE_APP_ASPECT = 1.6f
         private const val LANDSCAPE_WINDOW_MARGIN_DP = 24
+        private const val LANDSCAPE_VERTICAL_MARGIN_DP = 8
         private const val MIN_WINDOW_HEIGHT_DP = 120
         // App icon, four 24dp actions, and their margins in the top bar.
         private const val MIN_WINDOW_WIDTH_DP = 160
@@ -302,23 +300,35 @@ class FreeformWindow(
      */
     private fun populateFreeformConfig() {
         readDefaultDisplayInfo()?.let(::updateDefaultDisplaySize)
-        val safeArea = getSafeArea()
-        val availableWidth = safeArea.width() * INITIAL_WINDOW_SIZE_FRACTION
-        val availableHeight = safeArea.height() * INITIAL_WINDOW_SIZE_FRACTION
-        val aspectRatio = when {
-            appIsLandscape -> 16f / 10
-            isDisplayLandscape() -> 3f / 4
-            else -> defaultDisplayWidth.toFloat() / defaultDisplayHeight
-        }
-        val height = min(availableHeight, availableWidth / aspectRatio)
-        val (width, constrainedHeight) = constrainSize(
-            (height * aspectRatio).roundToInt(), height.roundToInt(), safeArea
-        )
+        val (width, height) = getDefaultContentSize()
         freeformConfig.width = width
-        freeformConfig.height = constrainedHeight
+        freeformConfig.height = height
         updateVirtualDisplaySize()
         freeformConfig.refreshRate = defaultDisplayInfo.refreshRate
         freeformConfig.presentationDeadlineNanos = defaultDisplayInfo.presentationDeadlineNanos
+    }
+
+    private fun getDefaultContentSize(): Pair<Int, Int> {
+        val safeArea = getSafeArea()
+        val caption = captionHeight()
+        if (isDisplayLandscape()) {
+            val margin = LANDSCAPE_VERTICAL_MARGIN_DP.dpToPx(context).roundToInt()
+            val height = (safeArea.height() - 2 * margin - caption).coerceAtLeast(1)
+            val width = if (appIsLandscape) {
+                (height * LANDSCAPE_APP_ASPECT).roundToInt()
+            } else {
+                ((height + caption) * LANDSCAPE_PORTRAIT_WINDOW_ASPECT).roundToInt()
+            }
+            return constrainSize(width, height, safeArea)
+        }
+        val width = (safeArea.width() * PORTRAIT_WINDOW_WIDTH_FRACTION).roundToInt()
+        val height = (safeArea.height() * PORTRAIT_WINDOW_HEIGHT_FRACTION).roundToInt() - caption
+        val contentHeight = if (appIsLandscape) {
+            min(height, (width / LANDSCAPE_APP_ASPECT).roundToInt())
+        } else {
+            height
+        }
+        return constrainSize(width, contentHeight, safeArea)
     }
 
     fun resizeFreeformTo(
@@ -356,7 +366,14 @@ class FreeformWindow(
     }
 
     fun finishResize() {
-        applyContentSize(freeformRootView.layoutParams.width, freeformRootView.layoutParams.height)
+        val width = freeformRootView.layoutParams.width
+        val height = freeformRootView.layoutParams.height
+        if (width == freeformConfig.width && height == freeformConfig.height) {
+            revealResizedContent()
+        } else {
+            hasUserResized = true
+            applyContentSize(width, height)
+        }
         makeSureFreeformInScreen()
     }
 
@@ -391,11 +408,8 @@ class FreeformWindow(
 
     fun onActivityRequestedOrientationChanged(requestedOrientation: Int) {
         handler.post {
-            val fixedLandscape = requestedOrientation.toFixedLandscape()
-            val followsDisplay = fixedLandscape == null
-            val isLandscape = fixedLandscape ?: isDisplayLandscape()
+            val isLandscape = requestedOrientation.toFixedLandscape() == true
             val orientationChanged = appIsLandscape != isLandscape
-            followsDisplayOrientation = followsDisplay
             appIsLandscape = isLandscape
             if (orientationChanged) resizeForOrientationChange(rotateContent = true)
         }
@@ -410,10 +424,14 @@ class FreeformWindow(
             val width = freeformConfig.width
             val height = freeformConfig.height
             val swapAxes = rotateContent && ((width > height) != appIsLandscape)
-            val (newWidth, newHeight) = constrainSize(
-                if (swapAxes) height else width,
-                if (swapAxes) width else height,
-            )
+            val (newWidth, newHeight) = if (hasUserResized) {
+                constrainSize(
+                    if (swapAxes) height else width,
+                    if (swapAxes) width else height,
+                )
+            } else {
+                getDefaultContentSize()
+            }
             applyContentSize(newWidth, newHeight)
             if (resetPosition && !freeformConfig.isHangUp) {
                 positionNewWindow()
@@ -430,18 +448,15 @@ class FreeformWindow(
         ?: defaultDisplayHeight
 
     private fun getSafeArea(): Rect {
-        val insets = FreeformWindowManager.getHostWindowInsets()?.getInsetsIgnoringVisibility(
+        val windowInsets = FreeformWindowManager.getHostWindowInsets()
+            ?: windowManager.currentWindowMetrics.windowInsets
+        val insets = windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
         )
-        val displayWidth = defaultDisplayWidth
-        val displayHeight = defaultDisplayHeight
-        val top = insets?.top ?: SystemBarUtils.getStatusBarHeight(context)
-        val bottom = insets?.bottom ?: if (isDisplayLandscape()) {
-            0
-        } else {
-            context.resources.getDimensionPixelSize(com.android.internal.R.dimen.navigation_bar_height)
-        }
-        return Rect(insets?.left ?: 0, top, displayWidth - (insets?.right ?: 0), displayHeight - bottom)
+        return Rect(
+            insets.left, insets.top,
+            defaultDisplayWidth - insets.right, defaultDisplayHeight - insets.bottom,
+        )
     }
 
     private fun constrainSize(
@@ -472,11 +487,7 @@ class FreeformWindow(
         } else {
             area.left + (area.width() - width) / 2
         }
-        val top = if (isDisplayLandscape()) {
-            area.top + (area.height() - height) / 2
-        } else {
-            area.top + ((area.height() - height) / 2 - defaultDisplayHeight / 8).coerceAtLeast(0)
-        }
+        val top = area.top + (area.height() - height) / 2
         windowParams.x = left - (defaultDisplayWidth - width) / 2
         windowParams.y = top - (defaultDisplayHeight - height) / 2
     }
@@ -878,8 +889,6 @@ class FreeformWindow(
             dlog(TAG, "Failed to determine initial activity orientation: $error")
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        val fixedLandscape = requestedOrientation.toFixedLandscape()
-        followsDisplayOrientation = fixedLandscape == null
-        appIsLandscape = fixedLandscape ?: isDisplayLandscape()
+        appIsLandscape = requestedOrientation.toFixedLandscape() == true
     }
 }
