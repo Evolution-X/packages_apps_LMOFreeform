@@ -14,7 +14,6 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerExecutor
 import android.os.UserHandle
@@ -26,12 +25,8 @@ import com.libremobileos.sidebar.R
 import com.libremobileos.sidebar.app.SidebarApplication
 import com.libremobileos.sidebar.bean.AppInfo
 import com.libremobileos.sidebar.room.DatabaseRepository
-import com.libremobileos.sidebar.room.SidebarAppsEntity
 import com.libremobileos.sidebar.ui.sidebar.SidebarSettingsActivity
 import com.libremobileos.sidebar.utils.Logger
-import com.libremobileos.sidebar.utils.contains
-import com.libremobileos.sidebar.utils.getBadgedIcon
-import com.libremobileos.sidebar.utils.getInfo
 import com.libremobileos.sidebar.utils.isSidebarUserAllowed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -40,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -55,7 +51,8 @@ class ServiceViewModel(private val application: Application): AndroidViewModel(a
         get() = _sidebarAppList.asStateFlow()
     private val _sidebarAppList = MutableStateFlow<List<AppInfo>>(emptyList())
 
-    private val predictedAppList = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val predictedTargets = MutableStateFlow<List<AppTarget>>(emptyList())
+    private val appListRevision = MutableStateFlow(0)
 
     private val appContext = application.applicationContext
     private val launcherApps = application.getSystemService(Context.LAUNCHER_APPS_SERVICE)!! as LauncherApps
@@ -74,7 +71,6 @@ class ServiceViewModel(private val application: Application): AndroidViewModel(a
                 registerAppPredictionCallback()
             } else {
                 unregisterAppPredictionCallback()
-                predictedAppList.value = emptyList()
             }
         }
 
@@ -87,100 +83,37 @@ class ServiceViewModel(private val application: Application): AndroidViewModel(a
     )
 
     private val launcherAppsCallback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) {
-            logger.d("onPackageRemoved: $packageName")
-            _sidebarAppList.value.getInfo(packageName, user)?.let {
-                repository.deleteSidebarApp(it.packageName, it.activityName, it.userId)
-            }
-        }
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps()
 
-        override fun onPackageAdded(packageName: String, user: UserHandle) {
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps()
 
-        }
-
-        override fun onPackageChanged(packageName: String, user: UserHandle) {
-            logger.d("onPackageChanged: $packageName")
-            try {
-                val appInfo = application.packageManager.getApplicationInfo(packageName, 0)
-                if (!appInfo.enabled) {
-                    onPackageRemoved(packageName, user)
-                }
-            } catch (e: PackageManager.NameNotFoundException) {
-                onPackageRemoved(packageName, user)
-            } catch (e: Exception) {
-                logger.e("Error checking package status", e)
-            }
-        }
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps()
 
         override fun onPackagesAvailable(
             packageNames: Array<out String>?,
             user: UserHandle?,
             replacing: Boolean
-        ) {
-            logger.d("onPackagesAvailable: ${packageNames.contentToString()}, $user")
-        }
+        ) = refreshApps()
 
         override fun onPackagesUnavailable(
             packageNames: Array<out String>?,
             user: UserHandle?,
             replacing: Boolean
-        ) {
-            logger.d("onPackagesUnavailable: ${packageNames.contentToString()}, $user")
-        }
+        ) = refreshApps()
     }
 
     private val appPredictionCallback = object : AppPredictor.Callback {
         override fun onTargetsAvailable(targets: List<AppTarget>) {
-            if (!showPredictedApps) return
-            logger.d("appPredictionCallback targets: ${targets.size}")
-            predictedAppList.value = targets
-                .take(MAX_PREDICTED_APPS)
-                .mapNotNull { target ->
-                    runCatching {
-                        val info = application.packageManager.getApplicationInfo(target.packageName, PackageManager.GET_ACTIVITIES)
-                        val launchIntent = application.packageManager.getLaunchIntentForPackage(target.packageName)
-                        val userId = target.user.identifier
-                        AppInfo(
-                            info.loadLabel(application.packageManager).toString(),
-                            application.getBadgedIcon(info, target.user),
-                            info.packageName,
-                            launchIntent!!.component!!.className,
-                            userId
-                        )
-                    }.onFailure { e ->
-                        logger.e("failed to add $target: ", e)
-                    }.getOrNull()
-                }
+            if (showPredictedApps) predictedTargets.value = targets
         }
     }
 
     private val userProfileReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val user: UserHandle = intent.getParcelableExtra(Intent.EXTRA_USER) ?: return
-            val userId = user.identifier
-            logger.d("userProfileReceiver received ${intent.action} $user")
-            when (intent.action) {
-                ACTION_PROFILE_AVAILABLE -> {
-                    val sidebarApps = repository.getAllSidebarWithoutLiveData() ?: return
-                    val newApps = sidebarApps
-                        .filter { it.userId == userId }
-                        .mapNotNull { entity ->
-                            runCatching { entity.toAppInfo() }
-                                .onFailure { e ->
-                                    logger.e("failed to add entity $entity: $e" )
-                                }
-                                .getOrNull()
-                        }
-                    logger.d("userProfileReceiver added apps: $newApps")
-                    // add them at the top
-                    _sidebarAppList.value = newApps + _sidebarAppList.value
-                }
-                ACTION_PROFILE_UNAVAILABLE -> {
-                    _sidebarAppList.value = _sidebarAppList.value
-                        .filter { it.userId != userId }
-                }
-            }
-        }
+        override fun onReceive(context: Context, intent: Intent) = refreshApps()
+    }
+
+    private fun refreshApps() {
+        appListRevision.update { it + 1 }
     }
 
     private val sharedPrefsListener = object : OnSharedPreferenceChangeListener {
@@ -257,6 +190,9 @@ class ServiceViewModel(private val application: Application): AndroidViewModel(a
 
     private fun unregisterAppPredictionCallback() {
         appPredictor?.unregisterPredictionUpdates(appPredictionCallback)
+        appPredictor?.destroy()
+        appPredictor = null
+        predictedTargets.value = emptyList()
     }
 
     private fun registerUserProfileReceiver() {
@@ -274,50 +210,42 @@ class ServiceViewModel(private val application: Application): AndroidViewModel(a
 
     private fun initSidebarAppList() {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.getAllSidebarAppsByFlow()
-                .combine(predictedAppList) { sidebarApps, predictedApps ->
-                    mutableListOf<AppInfo>().apply {
-                        logger.d("initSidebarAppList: sidebarApps=$sidebarApps predictedApps=$predictedApps")
-                        // first add the pinned apps
-                        sidebarApps?.forEach { entity ->
-                            if (!userManager.isSidebarUserAllowed(entity.userId)) {
-                                logger.w("initSidebarAppList: userid not allowed: $entity")
-                                return@forEach
-                            }
-                            runCatching {
-                                add(entity.toAppInfo())
-                            }.onFailure { e ->
-                                logger.w("initSidebarAppList: removing $entity: $e")
-                                repository.deleteSidebarApp(entity.packageName, entity.activityName, entity.userId)
-                            }
-                        }
-                        // then the predicted apps
-                        addAll(
-                            predictedApps.filter { sidebarApps?.contains(it)?.not() ?: true }
-                        )
-                    }
+            combine(repository.getAllSidebarAppsByFlow(), predictedTargets, appListRevision) {
+                pinnedRows, predictions, _ ->
+                val pins = pinnedRows.orEmpty()
+                val pinnedPackages = pins.mapTo(mutableSetOf()) { it.packageName to it.userId }
+                val pinned = pins.mapNotNull { pin ->
+                    resolveApp(pin.packageName, pin.activityName, pin.userId)
                 }
-                .collect { sidebarAppList ->
-                    logger.d("initSidebarAppList: combinedList=$sidebarAppList")
-                    _sidebarAppList.value = sidebarAppList.toList()
-                }
+                val suggested = predictions.asSequence()
+                    .distinctBy { it.packageName to it.user.identifier }
+                    .filterNot { (it.packageName to it.user.identifier) in pinnedPackages }
+                    .mapNotNull { resolveApp(it.packageName, it.className, it.user.identifier, true) }
+                    .take(MAX_PREDICTED_APPS)
+                    .toList()
+                pinned + suggested
+            }.collect { _sidebarAppList.value = it }
         }
     }
 
-    private fun SidebarAppsEntity.toAppInfo(): AppInfo {
-        val info = application.packageManager.getApplicationInfo(
-            packageName,
-            PackageManager.GET_ACTIVITIES
+    private fun resolveApp(
+        packageName: String,
+        activityName: String?,
+        userId: Int,
+        allowAnyActivity: Boolean = false,
+    ): AppInfo? = runCatching {
+        if (!userManager.isSidebarUserAllowed(userId)) return@runCatching null
+        val activities = launcherApps.getActivityList(packageName, UserHandle.of(userId))
+        val activity = activities.firstOrNull { it.componentName.className == activityName }
+            ?: (if (allowAnyActivity) activities.firstOrNull() else null)
+            ?: return@runCatching null
+        AppInfo(
+            activity.label.toString(),
+            activity.getBadgedIcon(0),
+            activity.componentName.packageName,
+            activity.componentName.className,
+            userId,
         )
-        if (!info.enabled) {
-            throw Exception("package is disabled.")
-        }
-        return AppInfo(
-            info.loadLabel(application.packageManager).toString(),
-            application.getBadgedIcon(info, userId),
-            packageName,
-            activityName,
-            userId
-        )
-    }
+    }.onFailure { logger.w("Could not resolve sidebar app $packageName for user $userId: $it") }
+        .getOrNull()
 }

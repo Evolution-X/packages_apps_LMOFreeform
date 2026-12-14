@@ -50,8 +50,8 @@ fun SidebarComposeView(
 
     // Create all items list
     val allItems = buildList {
-        add(SidebarItem.AllApps(viewModel.allAppActivity))
         addAll(sidebarAppList.map { SidebarItem.App(it) })
+        add(SidebarItem.AllApps(viewModel.allAppActivity))
         add(SidebarItem.Settings)
     }
 

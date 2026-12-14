@@ -86,19 +86,15 @@ fun SidebarAppList(viewModel: SidebarSettingsViewModel) {
     val sidebarApps by viewModel.appListFlow.collectAsState()
     Category(title = stringResource(R.string.sidebar_app_setting_label)) {
         LazyColumn {
-            items(sidebarApps) { appInfo ->
-                SidebarAppListItem(appInfo) { isChecked ->
-                    if (isChecked) viewModel.addSidebarApp(appInfo)
-                    else viewModel.deleteSidebarApp(appInfo)
-                }
+            items(sidebarApps, key = { "${it.userId}:${it.packageName}/${it.activityName}" }) { appInfo ->
+                SidebarAppListItem(appInfo) { viewModel.setSidebarAppPinned(appInfo, it) }
             }
         }
     }
 }
 
 @Composable
-fun SidebarAppListItem(appInfo: SidebarAppInfo, onCheckedChange: (Boolean) -> Unit) {
-    val appChecked = remember { mutableStateOf(appInfo.isSidebarApp) }
+fun SidebarAppListItem(appInfo: SidebarAppInfo, onPinChanged: (Boolean) -> Unit) {
     SwitchPreference(model = object : SwitchPreferenceModel {
         override val title = appInfo.label
         override val icon = @Composable {
@@ -108,11 +104,8 @@ fun SidebarAppListItem(appInfo: SidebarAppInfo, onCheckedChange: (Boolean) -> Un
                 modifier = Modifier.size(SettingsDimension.appIconItemSize),
             )
         }
-        override val checked = { appChecked.value }
-        override val onCheckedChange: (Boolean) -> Unit = {
-            appChecked.value = it
-            onCheckedChange(it)
-        }
+        override val checked = { appInfo.isSidebarApp }
+        override val onCheckedChange: (Boolean) -> Unit = onPinChanged
     })
 }
 
