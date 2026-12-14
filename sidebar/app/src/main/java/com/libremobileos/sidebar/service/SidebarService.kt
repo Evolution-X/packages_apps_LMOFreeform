@@ -105,6 +105,7 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         const val SIDEBAR_SHOW_SHADOW = "sidebar_show_shadow"
         const val SIDEBAR_TAP_TO_OPEN = "sidebar_tap_to_open"
         const val SIDEBAR_SWIPE_TO_OPEN = "sidebar_swipe_to_open"
+        const val SIDEBAR_AUTO_HIDE_HANDLE = "sidebar_auto_hide_handle"
         const val SIDEBAR_HIDE_ON_GAMESPACE = "sidebar_hide_on_gamespace"
         const val ACTION_GAME_START = "io.chaldeaprjkt.gamespace.action.GAME_START"
         const val ACTION_GAME_STOP = "io.chaldeaprjkt.gamespace.action.GAME_STOP"
@@ -207,6 +208,7 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             SIDEBAR_COLUMNS, SIDEBAR_ICON_SIZE, SIDEBAR_ICON_PADDING, SIDEBAR_COLUMN_SPACING, SIDEBAR_CORNER_RADIUS, SIDEBAR_BACKGROUND_TRANSPARENCY, SIDEBAR_SHOW_SHADOW -> {
                 logger.d("Sidebar appearance setting changed: $key")
             }
+            SIDEBAR_AUTO_HIDE_HANDLE -> showSidelineForInteraction()
             SIDEBAR_HIDE_ON_GAMESPACE -> {
                 updateSidebarVisibility()
             }
@@ -477,11 +479,15 @@ class SidebarService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             .setDuration(if (isSidelineAutoHidden) 150 else 300)
             .start()
         isSidelineAutoHidden = false
-        handler.postDelayed(hideSidelineRunnable, SIDELINE_AUTO_HIDE_DELAY_MS)
+        if (sharedPrefs.getBoolean(SIDEBAR_AUTO_HIDE_HANDLE, false)) {
+            handler.postDelayed(hideSidelineRunnable, SIDELINE_AUTO_HIDE_DELAY_MS)
+        }
     }
 
     private fun hideSidelineForInactivity() {
-        if (!showSideline || !isShowingSideline || isShowingSidebar) return
+        if (!showSideline || !isShowingSideline || isShowingSidebar ||
+            !sharedPrefs.getBoolean(SIDEBAR_AUTO_HIDE_HANDLE, false)
+        ) return
 
         logger.d("hideSidelineForInactivity")
         isSidelineAutoHidden = true
