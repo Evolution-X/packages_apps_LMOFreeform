@@ -9,11 +9,12 @@ import android.content.Intent
 import com.libremobileos.sidebar.bean.AppInfo
 
 internal object SidebarAppLauncher {
-    private const val ACTION = "com.libremobileos.sidebar.action.OPEN_FLOATING_APP"
+    private const val PACKAGE = "com.libremobileos.freeform"
+    private const val ACTION = "com.libremobileos.freeform.START_FREEFORM"
 
     fun open(context: Context, app: AppInfo) {
         context.sendBroadcast(Intent(ACTION).apply {
-            setPackage("com.android.systemui")
+            setPackage(PACKAGE)
             putExtra("packageName", app.packageName)
             putExtra("activityName", app.activityName)
             putExtra("userId", app.userId)
